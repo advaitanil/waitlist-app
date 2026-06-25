@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Join the Waitlist</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #f5f5f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 3rem 1rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 2.5rem;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+      margin-bottom: 2rem;
+    }
+
+    h1 { font-size: 1.8rem; color: #4f46e5; margin-bottom: 0.5rem; }
+    p.subtitle { color: #666; margin-bottom: 1.5rem; }
+
+    label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.3rem; }
+
+    input {
+      width: 100%;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    button {
+      width: 100%;
+      padding: 0.75rem;
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #4338ca; }
+
+    .success {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.75rem;
+      background: #ecfdf5;
+      color: #065f46;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .error {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.75rem;
+      background: #fef2f2;
+      color: #991b1b;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .signups-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 2rem;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+
+    .signups-card h2 { font-size: 1.2rem; color: #4f46e5; margin-bottom: 1rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th { text-align: left; padding: 0.5rem; border-bottom: 2px solid #eee; color: #666; }
+    td { padding: 0.5rem; border-bottom: 1px solid #f0f0f0; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h1>Join the Waitlist</h1>
+    <p class="subtitle">Be the first to know when we launch.</p>
+
+    <form id="signup-form">
+      <label for="name">Name</label>
+      <input type="text" id="name" placeholder="Advait Anil" required />
+
+      <label for="email">Email</label>
+      <input type="email" id="email" placeholder="you@example.com" required />
+
+      <button type="submit">Join the Waitlist</button>
+    </form>
+
+    <div class="success" id="success">✓ You're on the list! We'll be in touch.</div>
+    <div class="error" id="error-msg"></div>
+  </div>
+
+  <div class="signups-card">
+    <h2>Current Signups</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Signed up</th>
+        </tr>
+      </thead>
+      <tbody id="signups-list">
+        <tr><td colspan="3">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script src="config.js"></script>
+  <script>
+    const WORKER_URL = 'https://my-worker.rexorot64.workers.dev';
+
+    // Load signups directly from Supabase (read-only, safe with anon key)
+    const { createClient } = supabase;
+    const db = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+
+    async function loadSignups() {
+      const { data, error } = await db.from('signups').select('*').order('created_at', { ascending: false });
+      const tbody = document.getElementById('signups-list');
+
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="3">Error loading signups</td></tr>`;
+        return;
+      }
+
+      if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3">No signups yet</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = data.map(row => `
+        <tr>
+          <td>${row.name}</td>
+          <td>${row.email}</td>
+          <td>${new Date(row.created_at).toLocaleDateString()}</td>
+        </tr>
+      `).join('');
+    }
+
+    // Form submission — POST to Worker (which saves to Supabase + sends email)
+    document.getElementById('signup-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const successEl = document.getElementById('success');
+      const errorEl = document.getElementById('error-msg');
+
+      successEl.style.display = 'none';
+      errorEl.style.display = 'none';
+
+      try {
+        const res = await fetch(`${WORKER_URL}/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          errorEl.textContent = 'Something went wrong: ' + (data.error || 'Unknown error');
+          errorEl.style.display = 'block';
+          return;
+        }
+
+        successEl.style.display = 'block';
+        e.target.reset();
+        loadSignups();
+
+      } catch (err) {
+        errorEl.textContent = 'Network error — please try again.';
+        errorEl.style.display = 'block';
+      }
+    });
+
+    loadSignups();
+  </script>
+
+</body>
+</html>
